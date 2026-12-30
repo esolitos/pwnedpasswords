@@ -19,13 +19,21 @@ jobs:
         drupal:
           - name: latest
             constraint: '*'
+            php: '8.6'
+          - name: '12'
+            constraint: '^12'
+            php: '8.5'
           - name: '11'
             constraint: '^11'
+            php: '8.4'
           - name: '10'
             constraint: '^10'
+            php: '8.3'
         module:
           - name: 1.x
             constraint: 1.x-dev
+          - name: 2.0
+            constraint: 2.0.x-dev
 
     steps:
       - name: Checkout repository
@@ -34,7 +42,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: "${{ matrix.drupal.php || '8.3' }}"
           extensions: gd, pdo_sqlite
           tools: composer:v2
 
