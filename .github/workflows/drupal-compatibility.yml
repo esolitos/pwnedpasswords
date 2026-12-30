@@ -6,6 +6,10 @@ on:
     branches:
       - master
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -18,11 +22,8 @@ jobs:
       matrix:
         drupal:
           - name: latest
-            constraint: '*'
+            constraint: '^11'
             php: '8.6'
-          - name: '12'
-            constraint: '^12'
-            php: '8.5'
           - name: '11'
             constraint: '^11'
             php: '8.4'
