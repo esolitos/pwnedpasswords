@@ -24,6 +24,7 @@ class PwnageValidator implements PwnageValidatorInterface {
       'timeout'     => 2,
       'headers'     => [
         'User-Agent' => 'esolitos/pwnedpassword library - https://packagist.org/packages/esolitos/pwnedpasswords',
+        'Add-Padding' => 'true',
       ],
     ];
   }
@@ -108,21 +109,29 @@ class PwnageValidator implements PwnageValidatorInterface {
     try {
       $response = $this->httpClient->get($uri, $this->httpOptions);
 
-      if ($response->getStatusCode() == 200) {
-        $body = $response->getBody();
-        $answer = $body->isReadable() ? $body->getContents() : '';
+      if ($response->getStatusCode() != 200) {
+        throw new \UnexpectedValueException('Unexpected response from Pwned Passwords API');
+      }
 
-        // Split the answer on new-line characters.
-        $possible_matches = preg_split('/\\r\\n|\\r|\\n/', $answer);
+      $body = $response->getBody();
+      if (!$body->isReadable()) {
+        throw new \UnexpectedValueException('Unreadable response from Pwned Passwords API');
+      }
+
+      // Split the answer on new-line characters.
+      $possible_matches = array_filter(preg_split('/\\r\\n|\\r|\\n/', $body->getContents()));
+      if (!$possible_matches) {
+        throw new \UnexpectedValueException('Empty response from Pwned Passwords API');
+      }
+      foreach ($possible_matches as $match) {
+        if (!preg_match('/^[0-9A-F]{35}:[0-9]+$/', $match)) {
+          throw new \UnexpectedValueException('Invalid response from Pwned Passwords API');
+        }
       }
     } catch (ClientException $exception) {
       if ($exception->getCode() == 400) {
         // 400 Error denotes an invalid prefix
         throw new \InvalidArgumentException("Server denoted an invalid hash prefix: {$hash_prefix}");
-      }
-      elseif ($exception->getCode() == 404) {
-        // Not found should not happen, however it doesn't indicate an error, but simply an empty result.
-        // TODO: Add logging.
       }
       else {
         // Forward it if it's not an "expectable" exception.
@@ -130,6 +139,6 @@ class PwnageValidator implements PwnageValidatorInterface {
       }
     }
 
-    return array_filter($possible_matches);
+    return $possible_matches;
   }
 }
