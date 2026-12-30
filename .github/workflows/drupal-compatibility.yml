@@ -22,7 +22,7 @@ jobs:
       matrix:
         drupal:
           - name: latest
-            constraint: '^11'
+            constraint: '*'
             php: '8.6'
           - name: '11'
             constraint: '^11'
