@@ -6,6 +6,10 @@ on:
     branches:
       - master
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -19,13 +23,27 @@ jobs:
         drupal:
           - name: latest
             constraint: '*'
+            php: '8.6'
           - name: '11'
             constraint: '^11'
+            php: '8.4'
           - name: '10'
             constraint: '^10'
+            php: '8.3'
         module:
           - name: 1.x
             constraint: 1.x-dev
+          - name: 2.0
+            constraint: 2.0.x-dev
+        exclude:
+          # The module 1.x branch supports Drupal through 11.
+          - drupal:
+              name: latest
+              constraint: '*'
+              php: '8.6'
+            module:
+              name: 1.x
+              constraint: 1.x-dev
 
     steps:
       - name: Checkout repository
@@ -34,7 +52,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: "${{ matrix.drupal.php || '8.3' }}"
           extensions: gd, pdo_sqlite
           tools: composer:v2
 
@@ -48,8 +66,37 @@ jobs:
           composer config minimum-stability dev
           composer config prefer-stable true
           composer config repositories.pwnedpasswords '{"type":"path","url":"../","options":{"symlink":false,"versions":{"esolitos/pwnedpasswords":"1.0.x-dev"}}}'
-          composer require --no-interaction --no-install drush/drush:^13 "drupal/pwned_passwords:${{ matrix.module.constraint }}" esolitos/pwnedpasswords:1.0.x-dev
-          composer update --no-interaction --prefer-dist --with-all-dependencies drupal/pwned_passwords esolitos/pwnedpasswords drush/drush
+          packages=(
+            drush/drush:^13
+            "drupal/pwned_passwords:${{ matrix.module.constraint }}"
+            esolitos/pwnedpasswords:1.0.x-dev
+          )
+
+          case "${{ matrix.drupal.name }}" in
+            latest)
+              composer require --no-interaction --no-install "${packages[@]}"
+              composer update --no-interaction --prefer-dist --with-all-dependencies drupal/pwned_passwords esolitos/pwnedpasswords drush/drush
+              exit 0
+              ;;
+            10)
+              # Drupal 10 requires Lexer 2, which patched EmailValidator releases no longer support.
+              # Allow these advisories only for resolution in this disposable site and keep audit reporting.
+              packages+=(egulias/email-validator:4.0.4)
+              export COMPOSER_NO_AUDIT=0
+              composer config --json policy.advisories.ignore-id '{
+                "PKSA-q5t3-8g8c-p7t9": {"on-audit": false},
+                "PKSA-vkg8-98zx-4wms": {"on-audit": false},
+                "PKSA-drj8-zmg7-q2hs": {"on-audit": false}
+              }'
+              ;;
+            11)
+              # Remove this alias once Drupal core-recommended allows a patched HTML5 release.
+              packages+=("masterminds/html5:2.14.0 as 2.12.0")
+              ;;
+          esac
+
+          composer require --no-interaction --no-update "${packages[@]}"
+          composer update --no-interaction --prefer-dist
 
       - name: Install Drupal and enable module
         working-directory: drupal
