@@ -35,6 +35,15 @@ jobs:
             constraint: 1.x-dev
           - name: 2.0
             constraint: 2.0.x-dev
+        exclude:
+          # The module 1.x branch supports Drupal through 11.
+          - drupal:
+              name: latest
+              constraint: '*'
+              php: '8.6'
+            module:
+              name: 1.x
+              constraint: 1.x-dev
 
     steps:
       - name: Checkout repository
