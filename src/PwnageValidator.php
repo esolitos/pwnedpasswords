@@ -119,9 +119,12 @@ class PwnageValidator implements PwnageValidatorInterface {
       }
 
       // Split the answer on new-line characters.
-      $possible_matches = array_filter(preg_split('/\\r\\n|\\r|\\n/', $body->getContents()));
+      $possible_matches = preg_split('/\\r\\n|\\r|\\n/', $body->getContents(), -1, PREG_SPLIT_NO_EMPTY);
       if (!$possible_matches) {
         throw new \UnexpectedValueException('Empty response from Pwned Passwords API');
+      }
+      if (count($possible_matches) < 800) {
+        throw new \UnexpectedValueException('Incomplete response from Pwned Passwords API');
       }
       foreach ($possible_matches as $match) {
         if (!preg_match('/^[0-9A-F]{35}:[0-9]+$/', $match)) {

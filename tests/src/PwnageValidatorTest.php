@@ -34,11 +34,19 @@ class PwnageValidatorTest extends TestCase {
     return $method;
   }
 
+  private static function paddedResponseBody(array $matches, int $total = 800): string {
+    $padding = [];
+    for ($i = 0; $i < $total - count($matches); $i++) {
+      $padding[] = sprintf('%035X:0', $i);
+    }
+    return implode("\r\n", array_merge($matches, $padding))."\r\n";
+  }
+
   public function testGetPasswordPwnage() {
     $history = [];
     $guzzle_mock = new MockHandler([
-      new Response(200, [], "7F92416211DE9EBB963FF4CE28125932878:3\r\n"),
-      new Response(200, [], "00B79B07EC9EC91C81ED5FA906AC7FA2411:3\r\n"),
+      new Response(200, [], self::paddedResponseBody(['7F92416211DE9EBB963FF4CE28125932878:3'])),
+      new Response(200, [], self::paddedResponseBody(['00B79B07EC9EC91C81ED5FA906AC7FA2411:3'])),
     ]);
     $guzzle_stack = HandlerStack::create($guzzle_mock);
     $guzzle_stack->push(Middleware::history($history));
@@ -56,7 +64,7 @@ class PwnageValidatorTest extends TestCase {
   #[DataProvider('possibleHashMatchesProvider')]
   public function testFetchPossibleMatches(string $hashed_password, array $expected_matches, bool $is_valid = TRUE) {
     $guzzle_mock = new MockHandler([
-      new Response(200, ['content-type'=>'text/plain; charset=utf-8'], implode("\r\n", $expected_matches))
+      new Response(200, ['content-type'=>'text/plain; charset=utf-8'], self::paddedResponseBody($expected_matches))
     ]);
     $guzzle_stack = HandlerStack::create($guzzle_mock);
     $mock_client = new Client(['handler' => $guzzle_stack]);
@@ -71,12 +79,13 @@ class PwnageValidatorTest extends TestCase {
     }
     $returned_matches = $fetchPossibleMatchesMethod->invoke($pwnageValidator, $hashed_password);
 
-    $this->assertEquals($expected_matches, $returned_matches);
+    $this->assertEquals($expected_matches, array_slice($returned_matches, 0, count($expected_matches)));
+    $this->assertCount(800, $returned_matches);
   }
 
   public function testFetchPossibleMatchesSuccess() {
     $guzzle_mock = new MockHandler([
-      new Response(200, ['content-type' => 'text/plain; charset=utf-8'], "6F273C1493539AC19103C4FD0B9521FE95A:1\r\n"),
+      new Response(200, ['content-type' => 'text/plain; charset=utf-8'], self::paddedResponseBody(['6F273C1493539AC19103C4FD0B9521FE95A:1'])),
     ]);
     $guzzle_stack = HandlerStack::create($guzzle_mock);
     $mock_client = new Client(['handler' => $guzzle_stack]);
@@ -86,15 +95,19 @@ class PwnageValidatorTest extends TestCase {
     $fetchPossibleMatchesMethod = $this->getAccessibleMethod('fetchPossibleMatches');
 
     $returned_matches = $fetchPossibleMatchesMethod->invoke($pwnageValidator, '8843D');
-    $this->assertEquals(['6F273C1493539AC19103C4FD0B9521FE95A:1'], $returned_matches);
+    $this->assertSame('6F273C1493539AC19103C4FD0B9521FE95A:1', $returned_matches[0]);
+    $this->assertCount(800, $returned_matches);
   }
 
   #[DataProvider('unusableResponseProvider')]
-  public function testFetchPossibleMatchesRejectsUnusableResponse(Response $response, string $exception) {
+  public function testFetchPossibleMatchesRejectsUnusableResponse(Response $response, string $exception, ?string $message = NULL) {
     $guzzle_mock = new MockHandler([$response]);
     $validator = (new PwnageValidator())->withHttpClient(new Client(['handler' => HandlerStack::create($guzzle_mock)]));
 
     $this->expectException($exception);
+    if ($message !== NULL) {
+      $this->expectExceptionMessage($message);
+    }
     $this->getAccessibleMethod('fetchPossibleMatches')->invoke($validator, '8843D');
   }
 
@@ -103,7 +116,9 @@ class PwnageValidatorTest extends TestCase {
       'not found' => [new Response(404), ClientException::class],
       'unexpected status' => [new Response(204), \UnexpectedValueException::class],
       'empty body' => [new Response(200), \UnexpectedValueException::class],
-      'malformed body' => [new Response(200, [], 'invalid'), \UnexpectedValueException::class],
+      'short padded body' => [new Response(200, [], self::paddedResponseBody(['00B79B07EC9EC91C81ED5FA906AC7FA2411:3'], 799)), \UnexpectedValueException::class, 'Incomplete response'],
+      'malformed row' => [new Response(200, [], self::paddedResponseBody(['invalid'])), \UnexpectedValueException::class, 'Invalid response'],
+      'zero row' => [new Response(200, [], self::paddedResponseBody(['0'])), \UnexpectedValueException::class, 'Invalid response'],
     ];
   }
 
