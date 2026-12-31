@@ -7,6 +7,7 @@ use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ServerException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -34,7 +35,18 @@ class PwnageValidatorTest extends TestCase {
   }
 
   public function testGetPasswordPwnage() {
-    // TODO
+    $history = [];
+    $guzzle_mock = new MockHandler([
+      new Response(200, [], "7F92416211DE9EBB963FF4CE28125932878:3\r\n"),
+      new Response(200, [], "00B79B07EC9EC91C81ED5FA906AC7FA2411:3\r\n"),
+    ]);
+    $guzzle_stack = HandlerStack::create($guzzle_mock);
+    $guzzle_stack->push(Middleware::history($history));
+    $validator = (new PwnageValidator())->withHttpClient(new Client(['handler' => $guzzle_stack]));
+
+    $this->assertSame(3, $validator->getPasswordPwnage('foobar'));
+    $this->assertSame(0, $validator->getPasswordPwnage('foobar'));
+    $this->assertSame('true', $history[0]['request']->getHeaderLine('Add-Padding'));
   }
 
   /**
@@ -62,13 +74,9 @@ class PwnageValidatorTest extends TestCase {
     $this->assertEquals($expected_matches, $returned_matches);
   }
 
-  /**
-   * Test successful fetch and 404 (empty result).
-   */
-  public function testFetchPossibleMatchesSuccessAndNotFound() {
+  public function testFetchPossibleMatchesSuccess() {
     $guzzle_mock = new MockHandler([
       new Response(200, ['content-type' => 'text/plain; charset=utf-8'], "6F273C1493539AC19103C4FD0B9521FE95A:1\r\n"),
-      new Response(404),
     ]);
     $guzzle_stack = HandlerStack::create($guzzle_mock);
     $mock_client = new Client(['handler' => $guzzle_stack]);
@@ -77,13 +85,26 @@ class PwnageValidatorTest extends TestCase {
     $pwnageValidator->withHttpClient($mock_client);
     $fetchPossibleMatchesMethod = $this->getAccessibleMethod('fetchPossibleMatches');
 
-    // 1st call: everything should be fine
     $returned_matches = $fetchPossibleMatchesMethod->invoke($pwnageValidator, '8843D');
     $this->assertEquals(['6F273C1493539AC19103C4FD0B9521FE95A:1'], $returned_matches);
+  }
 
-    // 2nd call: 404 = empty
-    $returned_matches = $fetchPossibleMatchesMethod->invoke($pwnageValidator, '8843D');
-    $this->assertEmpty($returned_matches);
+  #[DataProvider('unusableResponseProvider')]
+  public function testFetchPossibleMatchesRejectsUnusableResponse(Response $response, string $exception) {
+    $guzzle_mock = new MockHandler([$response]);
+    $validator = (new PwnageValidator())->withHttpClient(new Client(['handler' => HandlerStack::create($guzzle_mock)]));
+
+    $this->expectException($exception);
+    $this->getAccessibleMethod('fetchPossibleMatches')->invoke($validator, '8843D');
+  }
+
+  public static function unusableResponseProvider(): array {
+    return [
+      'not found' => [new Response(404), ClientException::class],
+      'unexpected status' => [new Response(204), \UnexpectedValueException::class],
+      'empty body' => [new Response(200), \UnexpectedValueException::class],
+      'malformed body' => [new Response(200, [], 'invalid'), \UnexpectedValueException::class],
+    ];
   }
 
   /**
@@ -182,12 +203,6 @@ class PwnageValidatorTest extends TestCase {
           '3493F40E6139830004570508980074FBDEF:2',
           '34AD0A9279C77BBCCA6DC899D953755A8D5:2',
           '34B82F4B253D3AF7D26F92DF8C331DFA837:3',
-        ],
-      ],
-      [// ??? ( A password. :) )
-        'FFFFF',
-        [
-          // Empty result set
         ],
       ],
       [// non valid hash: not hex
